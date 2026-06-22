@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Collection Collage</title>
+</head>
+<body>
+    <div id="collectionCollageConfigPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-checkbox">
+        <div data-role="content">
+            <div class="content-primary">
+                <form id="collectionCollageConfigForm">
+                    <div class="checkboxContainer checkboxContainer-withDescription">
+                        <label>
+                            <input is="emby-checkbox" type="checkbox" id="enabled" />
+                            <span>启用合集拼接封面</span>
+                        </label>
+                        <div class="fieldDescription checkboxFieldDescription">扫描或刷新合集时，为没有封面的合集生成拼接海报。</div>
+                    </div>
+
+                    <div class="checkboxContainer checkboxContainer-withDescription">
+                        <label>
+                            <input is="emby-checkbox" type="checkbox" id="replaceExistingPrimaryImage" />
+                            <span>替换已有合集封面</span>
+                        </label>
+                        <div class="fieldDescription checkboxFieldDescription">关闭时只填补缺失封面，不覆盖手动设置或已有封面。</div>
+                    </div>
+
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="minimumImageCount">最少影片封面数量</label>
+                        <input is="emby-input" id="minimumImageCount" type="number" min="1" max="32" required />
+                        <div class="fieldDescription">少于这个数量时不生成拼接封面。</div>
+                    </div>
+
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="maximumImageCount">最多使用封面数量</label>
+                        <input is="emby-input" id="maximumImageCount" type="number" min="1" max="32" required />
+                    </div>
+
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="width">输出宽度</label>
+                        <input is="emby-input" id="width" type="number" min="100" max="3000" required />
+                    </div>
+
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="height">输出高度</label>
+                        <input is="emby-input" id="height" type="number" min="100" max="3000" required />
+                    </div>
+
+                    <button is="emby-button" type="submit" class="raised button-submit block">
+                        <span>保存</span>
+                    </button>
+                </form>
+            </div>
+        </div>
+
+        <script type="text/javascript">
+            var CollectionCollageConfig = {
+                pluginId: '62eae5ef-5266-423c-911e-cb3f18a1f121'
+            };
+
+            document.querySelector('#collectionCollageConfigPage').addEventListener('pageshow', function () {
+                Dashboard.showLoadingMsg();
+
+                ApiClient.getPluginConfiguration(CollectionCollageConfig.pluginId).then(function (config) {
+                    document.querySelector('#enabled').checked = config.Enabled;
+                    document.querySelector('#replaceExistingPrimaryImage').checked = config.ReplaceExistingPrimaryImage;
+                    document.querySelector('#minimumImageCount').value = config.MinimumImageCount || 2;
+                    document.querySelector('#maximumImageCount').value = config.MaximumImageCount || 8;
+                    document.querySelector('#width').value = config.Width || 400;
+                    document.querySelector('#height').value = config.Height || 600;
+                    Dashboard.hideLoadingMsg();
+                });
+            });
+
+            document.querySelector('#collectionCollageConfigForm').addEventListener('submit', function (event) {
+                event.preventDefault();
+                Dashboard.showLoadingMsg();
+
+                ApiClient.getPluginConfiguration(CollectionCollageConfig.pluginId).then(function (config) {
+                    config.Enabled = document.querySelector('#enabled').checked;
+                    config.ReplaceExistingPrimaryImage = document.querySelector('#replaceExistingPrimaryImage').checked;
+                    config.MinimumImageCount = parseInt(document.querySelector('#minimumImageCount').value, 10);
+                    config.MaximumImageCount = parseInt(document.querySelector('#maximumImageCount').value, 10);
+                    config.Width = parseInt(document.querySelector('#width').value, 10);
+                    config.Height = parseInt(document.querySelector('#height').value, 10);
+
+                    return ApiClient.updatePluginConfiguration(CollectionCollageConfig.pluginId, config);
+                }).then(Dashboard.processPluginConfigurationUpdateResult);
+            });
+        </script>
+    </div>
+</body>
+</html>

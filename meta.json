@@ -1,0 +1,15 @@
+{
+  "category": "Metadata",
+  "changelog": "Initial release.",
+  "description": "Generates a primary image for Jellyfin box sets by composing local primary images from collection items.",
+  "guid": "62eae5ef-5266-423c-911e-cb3f18a1f121",
+  "name": "Collection Collage",
+  "overview": "Generate poster collages for Jellyfin collections.",
+  "owner": "local",
+  "targetAbi": "10.9.0.0",
+  "version": "1.0.0.0",
+  "autoUpdate": false,
+  "assemblies": [
+    "Jellyfin.Plugin.CollectionCollage.dll"
+  ]
+}

@@ -1,0 +1,8 @@
+bin/
+obj/
+artifacts/
+dist/
+package/
+publish/
+*.user
+*.suo

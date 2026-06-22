@@ -1,0 +1,118 @@
+name: Publish Plugin
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to publish, for example v1.0.0"
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  DOTNET_VERSION: "8.0.x"
+  PROJECT: "Jellyfin.Plugin.CollectionCollage/Jellyfin.Plugin.CollectionCollage.csproj"
+  ARTIFACT_ID: "collection-collage"
+  TARGET_ABI: "10.9.0.0"
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve tag and version
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            TAG="${{ github.event.inputs.tag }}"
+          fi
+          git fetch --force --tags
+          git rev-parse "${TAG}^{commit}" >/dev/null
+          git checkout "${TAG}"
+
+          VERSION=$(python3 - "${TAG}" <<'PY'
+          import sys
+          tag = sys.argv[1].removeprefix("v")
+          parts = tag.split(".")
+          if len(parts) > 4 or not all(part.isdigit() for part in parts):
+              raise SystemExit(f"Invalid version tag: {sys.argv[1]}")
+          parts.extend("0" for _ in range(4 - len(parts)))
+          print(".".join(parts))
+          PY
+          )
+
+          echo "TAG=${TAG}" >> "${GITHUB_ENV}"
+          echo "VERSION=${VERSION}" >> "${GITHUB_ENV}"
+          echo "ASSET=${ARTIFACT_ID}_${VERSION}.zip" >> "${GITHUB_ENV}"
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Build
+        run: |
+          dotnet restore "${PROJECT}" --no-cache
+          dotnet publish "${PROJECT}" -c Release -o publish -p:Version="${VERSION}"
+
+      - name: Package plugin
+        run: |
+          mkdir -p artifacts package
+          cp publish/Jellyfin.Plugin.CollectionCollage.dll package/
+          cp meta.json package/meta.json
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          path = Path("package/meta.json")
+          data = json.loads(path.read_text(encoding="utf-8"))
+          data["version"] = os.environ["VERSION"]
+          data["owner"] = os.environ["GITHUB_REPOSITORY_OWNER"]
+          path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+          PY
+          zip -j "artifacts/${ASSET}" package/Jellyfin.Plugin.CollectionCollage.dll package/meta.json
+
+      - name: Build changelog
+        run: |
+          git tag -l --format='%(contents)' "${TAG}" > changelog.txt
+          if [ ! -s changelog.txt ]; then
+            echo "Release ${VERSION}" > changelog.txt
+          fi
+
+      - name: Generate repository manifest
+        run: |
+          python3 scripts/generate_manifest.py "artifacts/${ASSET}" \
+            --tag "${TAG}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --owner "${GITHUB_REPOSITORY_OWNER}" \
+            --target-abi "${TARGET_ABI}" \
+            --changelog-file changelog.txt
+
+      - name: Publish version release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" "artifacts/${ASSET}" --clobber
+          else
+            gh release create "${TAG}" "artifacts/${ASSET}" --title "${TAG}" --notes-file changelog.txt
+          fi
+
+      - name: Publish manifest release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if ! gh release view manifest >/dev/null 2>&1; then
+            gh release create manifest --title "Plugin Manifest" --notes "Jellyfin plugin repository manifest."
+          fi
+          gh release upload manifest manifest.json manifest_cn.json --clobber
