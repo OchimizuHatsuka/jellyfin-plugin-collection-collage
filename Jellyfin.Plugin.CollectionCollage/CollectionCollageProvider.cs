@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.CollectionCollage.Configuration;
@@ -113,6 +115,8 @@ public class CollectionCollageProvider : ICustomMetadataProvider<BoxSet>, IPreRe
                 false,
                 cancellationToken).ConfigureAwait(false);
 
+            SaveInputSignature(item, inputPaths, configuration);
+
             return ItemUpdateType.ImageUpdate;
         }
         finally
@@ -157,8 +161,12 @@ public class CollectionCollageProvider : ICustomMetadataProvider<BoxSet>, IPreRe
             return true;
         }
 
-        var primaryLastWriteTime = File.GetLastWriteTimeUtc(primaryImage.Path);
-        return inputPaths.Any(path => File.GetLastWriteTimeUtc(path) > primaryLastWriteTime);
+        var savedSignature = ReadInputSignature(boxSet);
+        var currentSignature = GetInputSignature(inputPaths, configuration);
+
+        // Plugins upgraded from a version without signatures regenerate once. This
+        // also fixes collections whose old collage predates newly added members.
+        return !string.Equals(savedSignature, currentSignature, StringComparison.Ordinal);
     }
 
     private static bool HasPrimaryImage(BaseItem item)
@@ -240,6 +248,75 @@ public class CollectionCollageProvider : ICustomMetadataProvider<BoxSet>, IPreRe
         }
 
         return File.Exists(image.Path) ? image.Path : null;
+    }
+
+    private static string GetInputSignature(
+        IReadOnlyList<string> inputPaths,
+        PluginConfiguration configuration)
+    {
+        var value = new StringBuilder()
+            .Append(GetWidth(configuration))
+            .Append('x')
+            .Append(GetHeight(configuration))
+            .Append('|')
+            .Append(GetMaximumImageCount(configuration));
+
+        foreach (var path in inputPaths)
+        {
+            var file = new FileInfo(path);
+            value.Append('\n')
+                .Append(Path.GetFullPath(path))
+                .Append('|')
+                .Append(file.Length)
+                .Append('|')
+                .Append(file.LastWriteTimeUtc.Ticks);
+        }
+
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value.ToString())));
+    }
+
+    private static string GetSignaturePath(BoxSet boxSet)
+    {
+        var dataFolder = Plugin.Instance?.DataFolderPath
+            ?? throw new InvalidOperationException("The plugin data folder is not available.");
+
+        return Path.Combine(dataFolder, "collage-signatures", boxSet.Id.ToString("N", CultureInfo.InvariantCulture) + ".txt");
+    }
+
+    private static string? ReadInputSignature(BoxSet boxSet)
+    {
+        try
+        {
+            var path = GetSignaturePath(boxSet);
+            return File.Exists(path) ? File.ReadAllText(path).Trim() : null;
+        }
+        catch (IOException)
+        {
+            return null;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    private static void SaveInputSignature(
+        BoxSet boxSet,
+        IReadOnlyList<string> inputPaths,
+        PluginConfiguration configuration)
+    {
+        try
+        {
+            var path = GetSignaturePath(boxSet);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, GetInputSignature(inputPaths, configuration));
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
     }
 
     private static void TryDelete(string path)

@@ -1,7 +1,7 @@
 ---
 name: "Collection Collage"
 guid: "62eae5ef-5266-423c-911e-cb3f18a1f121"
-version: "1.0.0.0"
+version: "1.0.1.0"
 targetAbi: "10.9.0.0"
 framework: "net8.0"
 overview: "Generate poster collages for Jellyfin collections."
@@ -13,4 +13,4 @@ owner: "local"
 artifacts:
 - "Jellyfin.Plugin.CollectionCollage.dll"
 changelog: >
-  Initial release.
+  Regenerate collection collages when member posters or collage settings change.
